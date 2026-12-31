@@ -2,6 +2,7 @@
 
 import asyncio
 import struct
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -99,6 +100,28 @@ def test_inbound_pubrel_does_not_free_an_outbound_mid():
 # ---------------------------------------------------------------------------
 # Replay must not report the queue drained before anything is acknowledged
 # ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_replay_sets_dup_only_on_publish():
+    client = gmqtt.Client("replay-dup")
+    client._connection = Mock()
+    client._connection.is_closing.return_value = False
+    client._connack_received.set()
+
+    qos1 = b"\x33\x06\x00\x01t\x00\x01a"  # retained
+    qos2 = b"\x34\x06\x00\x01t\x00\x02b"
+    pubrel = b"\x62\x02\x00\x03"
+    for mid, packet in enumerate((qos1, qos2, pubrel), start=1):
+        client._persistent_storage.push_message(mid, packet)
+
+    await client._resend_qos_messages()
+
+    assert client._connection.send_package.call_args_list == [
+        call(b"\x3b" + qos1[1:]),
+        call(b"\x3c" + qos2[1:]),
+        call(pubrel),
+    ]
+
 
 @pytest.mark.asyncio
 async def test_replay_does_not_prematurely_release_wait_empty():

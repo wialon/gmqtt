@@ -7,7 +7,7 @@ from functools import partial
 from typing import Any, Awaitable, Callable, Optional, Tuple, Union
 
 from .mqtt.connection import MQTTConnection
-from .mqtt.constants import UNLIMITED_RECONNECTS, MQTTv50
+from .mqtt.constants import UNLIMITED_RECONNECTS, MQTTCommands, MQTTv50
 from .mqtt.handler import MQTTConnectError, MqttPackageHandler
 from .mqtt.utils import ConnectionState
 from .storage import PersistentStorage
@@ -328,6 +328,11 @@ class Client(SubscriptionsHandlerMixin):
             # queue drained while nothing has been acked yet.
             for mid, package in msgs:
                 try:
+                    # Only a retransmitted PUBLISH has a DUP flag. PUBREL
+                    # must keep its fixed header flags unchanged.
+                    if package[0] & 0xF0 == MQTTCommands.PUBLISH:
+                        package = bytearray(package)
+                        package[0] |= 0x08
                     self._connection.send_package(package)
                 except Exception as exc:
                     self._logger.error(
